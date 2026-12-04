@@ -154,8 +154,8 @@ if st.session_state.modus is None:
         st.subheader("Hvor mange sære ord klarer du på rad?")
         if len(saere_ord) >= 4:
             st.write(
-                f"Her møter du kun de vanskeligste ordene i databasen (**{len(saere_ord)}** ekstra sære ord). "
-                "Én feil avslutter runden!"
+                f"Her møter du kun de vanskeligste ordene i databasen (**{len(saere_ord)}** filtrerte ord). "
+                "Disse er ord fra vanskelighetsgrad 5/5 hvor tre eller flere av ordene i definisjonen av ordet også hører til i samme klasse."
             )
             if st.session_state.beste_streak > 0:
                 st.info(f"🏆 Din rekord i denne økten: **{st.session_state.beste_streak} på rad**")
