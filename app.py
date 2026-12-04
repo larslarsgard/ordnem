@@ -128,11 +128,11 @@ st.title("📚 Ordnem")
 # ==========================================
 if st.session_state.modus is None:
     st.write(
-        "Test hvor stort norsk ordforråd du har – basert på hele **Norsk ordbank**, "
+        "Test hvor stort ordforråd du har. Basert på hele **Norsk ordbank**, "
         "frekvensdata fra **NoWaC** og definisjoner fra **Bokmålsordboka**."
     )
 
-    tab1, tab2 = st.tabs(["📊 Ordforrådstest", "🔥 Ekstra sær Streak-modus"])
+    tab1, tab2 = st.tabs(["📊 Ordforrådstest", "🔥 Obskøne ord"])
 
     with tab1:
         st.subheader("Mål ordforrådet ditt")
@@ -151,10 +151,10 @@ if st.session_state.modus is None:
             st.rerun()
 
     with tab2:
-        st.subheader("Hvor mange obskure ord klarer du på rad?")
+        st.subheader("Hvor mange sære ord klarer du på rad?")
         if len(saere_ord) >= 4:
             st.write(
-                f"Her møter du kun de mest obskure ordene i databasen (**{len(saere_ord)}** ekstra sære ord). "
+                f"Her møter du kun de vanskeligste ordene i databasen (**{len(saere_ord)}** ekstra sære ord). "
                 "Én feil avslutter runden!"
             )
             if st.session_state.beste_streak > 0:
