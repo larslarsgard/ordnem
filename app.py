@@ -1,138 +1,76 @@
 import streamlit as st
 import pandas as pd
-import requests
+import json
 import random
 import math
-import re
 
-st.set_page_config(page_title="Norsk Ordforrådstest", page_icon="📚", layout="centered")
-
-ORD_PER_NIVAA = 10  # 10 per nivå = 50 ord totalt
-FILNAVN = "norsk_ordforraad_nivaaer.csv"
-
-ORDKLASSE_TIL_API = {
-    "subst": "NOUN", "verb": "VERB", "adj": "ADJ", "adv": "ADV"
-}
+st.set_page_config(page_title="Ordnem – Norsk ordforrådstest", page_icon="📚", layout="centered")
 
 @st.cache_data
-def last_ordliste():
-    df = pd.read_csv(FILNAVN)
-    storrelser = df["nivaa"].value_counts().sort_index().to_dict()
-    test_df = df[df["ordklasse"].isin(["subst", "verb", "adj", "adv"])].copy()
-    return test_df, storrelser
+def last_ordbank():
+    with open("ordbank_ferdig.json", "r", encoding="utf-8") as f:
+        data = json.load(f)
+    storrelser = {int(k): v for k, v in data["nivaa_storrelser"].items()}
+    return data["ord"], storrelser
 
-def bygg_tekst(content, items):
-    if not items:
-        return content
-    resultat = content
-    for item in items:
-        tekst = ""
-        if "text" in item:
-            tekst = item["text"]
-        elif "lemmas" in item and len(item["lemmas"]) > 0:
-            tekst = item["lemmas"][0].get("lemma", "")
-        elif "id" in item:
-            tekst = item["id"]
-        resultat = resultat.replace("$", tekst, 1)
-    return resultat
-
-def finn_forste_forklaring(elementer):
-    for el in elementer:
-        if el.get("type_") == "explanation":
-            tekst = bygg_tekst(el.get("content", ""), el.get("items", []))
-            tekst = re.sub(r"\s+", " ", tekst).strip()
-            if len(tekst) >= 8:
-                return tekst
-        if "elements" in el:
-            funnet = finn_forste_forklaring(el["elements"])
-            if funnet:
-                return funnet
-    return None
-
-def hent_definisjon(ordet, ordklasse):
-    wc = ORDKLASSE_TIL_API.get(ordklasse, "")
-    url = f"https://ord.uib.no/api/articles?w={ordet}&dict=bm&scope=e&wc={wc}"
-    try:
-        r = requests.get(url, timeout=5)
-        if r.status_code != 200:
-            return None
-        artikler = r.json().get("articles", {}).get("bm", [])
-        if not artikler:
-            return None
-        r_art = requests.get(f"https://ord.uib.no/bm/article/{artikler[0]}.json", timeout=5)
-        if r_art.status_code != 200:
-            return None
-        defs = r_art.json().get("body", {}).get("definitions", [])
-        definisjon = finn_forste_forklaring(defs)
-        if definisjon and ordet.lower() not in definisjon.lower().split():
-            return definisjon
-    except Exception:
-        return None
-    return None
-
-def lag_test(test_df, ord_per_nivaa):
+def lag_test(alle_ord, ord_per_nivaa):
     sporsmal = []
-    fremdrift = st.progress(0, text="Henter ord og definisjoner fra Bokmålsordboka...")
-    totalt = ord_per_nivaa * 5
-
     for nivaa in range(1, 6):
-        nivaa_df = test_df[test_df["nivaa"] == nivaa]
-        kandidater = nivaa_df.sample(frac=1).to_dict("records")
+        nivaa_ord = [o for o in alle_ord if o["nivaa"] == nivaa]
+        random.shuffle(nivaa_ord)
         funnet = 0
-        brukte = set()
 
-        for rad in kandidater:
+        for o in nivaa_ord:
             if funnet >= ord_per_nivaa:
                 break
-            ordet, klasse = rad["lemma_ren"], rad["ordklasse"]
-            if ordet in brukte:
+            # Finn 3 distraktorer fra samme nivå og samme ordklasse
+            samme_klasse = [
+                d["definisjon"] for d in nivaa_ord
+                if d["ordklasse"] == o["ordklasse"]
+                and d["ord"] != o["ord"]
+                and d["definisjon"] != o["definisjon"]
+            ]
+            # Unike distraktorer
+            samme_klasse = list(set(samme_klasse))
+            if len(samme_klasse) < 3:
                 continue
-            riktig_def = hent_definisjon(ordet, klasse)
-            if not riktig_def:
-                continue
 
-            samme = nivaa_df[(nivaa_df["ordklasse"] == klasse) & (nivaa_df["lemma_ren"] != ordet)]
-            if len(samme) < 10:
-                continue
+            distraktorer = random.sample(samme_klasse, 3)
+            alternativer = distraktorer + [o["definisjon"]]
+            random.shuffle(alternativer)
 
-            distraktorer = []
-            for d_rad in samme.sample(min(20, len(samme))).to_dict("records"):
-                if len(distraktorer) == 3:
-                    break
-                d_def = hent_definisjon(d_rad["lemma_ren"], klasse)
-                if d_def and d_def != riktig_def and d_def not in distraktorer:
-                    distraktorer.append(d_def)
+            sporsmal.append({
+                "nivaa": nivaa,
+                "ord": o["ord"],
+                "ordklasse": o["ordklasse"],
+                "alternativer": alternativer,
+                "riktig": o["definisjon"]
+            })
+            funnet += 1
 
-            if len(distraktorer) == 3:
-                alternativer = distraktorer + [riktig_def]
-                random.shuffle(alternativer)
-                sporsmal.append({
-                    "nivaa": nivaa, "ord": ordet, "ordklasse": klasse,
-                    "alternativer": alternativer, "riktig": riktig_def
-                })
-                brukte.add(ordet)
-                funnet += 1
-                fremdrift.progress(len(sporsmal) / totalt, text=f"Laster spørsmål {len(sporsmal)} av {totalt}...")
-
-    fremdrift.empty()
     random.shuffle(sporsmal)
     return sporsmal
 
 # ==========================================
 # BRUKERGRENSESNITT
 # ==========================================
-test_df, nivaa_storrelser = last_ordliste()
+alle_ord, nivaa_storrelser = last_ordbank()
 
-st.title("📚 Norsk ordforrådstest")
+st.title("📚 Ordnem – Norsk ordforrådstest")
 
 if "sporsmal" not in st.session_state:
     st.write(
         "Test hvor stort norsk ordforråd du har, basert på hele **Norsk ordbank** "
-        "og frekvensdata fra **NoWaC**. Definisjoner hentes direkte fra Bokmålsordboka."
+        "og frekvensdata fra **NoWaC**. Definisjoner er hentet fra Bokmålsordboka."
     )
-    antall = st.radio("Velg lengde på testen:", [5, 10], index=1, format_func=lambda x: f"{x * 5} ord ({x} per nivå)")
+    antall = st.radio(
+        "Velg lengde på testen:",
+        [5, 10],
+        index=1,
+        format_func=lambda x: f"{x * 5} ord ({x} per nivå)"
+    )
     if st.button("Start testen", type="primary"):
-        st.session_state.sporsmal = lag_test(test_df, antall)
+        st.session_state.sporsmal = lag_test(alle_ord, antall)
         st.session_state.indeks = 0
         st.session_state.resultater = {n: {"riktig": 0, "feil": 0, "vet_ikke": 0} for n in range(1, 6)}
         st.rerun()
